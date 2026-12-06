@@ -1,9 +1,10 @@
 % Compiles with the official ACL style files (acl.sty, acl_natbib.bst) placed next to this file.
 % >>> SET THE REPOSITORY URL BELOW BEFORE FINAL COMPILE <<<
-\newcommand{\repourl}{https://github.com/YOUR-USERNAME/dart-tool-budget-pilot}
+\newcommand{\repourl}{https://github.com/Kava-s-21/dart-tool-budget-pilot}
 \documentclass[11pt]{article}
 \usepackage{acl}
 \usepackage{graphicx}
+\graphicspath{{./}{figures/}}
 \usepackage{amsmath}
 \usepackage{booktabs}
 \usepackage{amsmath}
@@ -78,7 +79,7 @@ OCR used \texttt{pytesseract} and Tesseract 5.3.4. Object detection used the \te
 
 \begin{figure*}[t]
 \centering
-\includegraphics[width=.98\textwidth]{figures/pilot_pipeline.pdf}
+\includegraphics[width=.98\textwidth]{pilot_pipeline.pdf}
 \caption{\textbf{Executed pilot pipeline.} The three candidate answers originate from one Qwen checkpoint with different instructions. The recruiter returns an ordered list of up to three tools when strings differ; budgets determine which tools' outputs a final Qwen judge receives. The pilot omits the original DART multi-model discussion and tool-agreement scoring.}
 \label{fig:pipeline}
 \end{figure*}
@@ -156,7 +157,7 @@ Figure~\ref{fig:tradeoff} displays the empirical score against mean specialist c
 
 \begin{figure}[t]
 \centering
-\includegraphics[width=\columnwidth]{figures/score_vs_calls.pdf}
+\includegraphics[width=\columnwidth]{score_vs_calls.pdf}
 \caption{Audited mean VQA-style score versus average expert-tool calls on the same 20 sampled questions. Top-1 and Random-1 occupy the same coordinates. Values are not full DART benchmark accuracies.}
 \label{fig:tradeoff}
 \end{figure}
@@ -234,3 +235,5 @@ The initial export \texttt{all\_predictions.csv} contains 100 rows for 20 questi
 \section{Reproduction Checklist}
 A clean rerun requires Google Colab, a GPU selected as the runtime accelerator, access to the public Hugging Face dataset and Qwen checkpoint, and permission to mount Google Drive for output caching. The notebook should be executed sequentially through data selection, model loading, tool registration, and question processing. Because the audit was added after the initial results, the evaluation cell should be run after question processing to regenerate corrected scores. The repository README documents which outputs can be regenerated locally without GPU inference and which require a new Colab run.
 \end{document}
+
+
