@@ -1,0 +1,236 @@
+% Compiles with the official ACL style files (acl.sty, acl_natbib.bst) placed next to this file.
+% >>> SET THE REPOSITORY URL BELOW BEFORE FINAL COMPILE <<<
+\newcommand{\repourl}{https://github.com/YOUR-USERNAME/dart-tool-budget-pilot}
+\documentclass[11pt]{article}
+\usepackage{acl}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{microtype}
+\usepackage{url}
+\usepackage{hyperref}
+\usepackage{array}
+\newcommand{\pp}{\,\mathrm{pp}}
+\title{When Should Vision Models Ask for Help?\\A Colab-Constrained Investigation of DART's Tool Budget}
+\author{Eric Jones \and Aiden Lauser \and Kira Simms}
+\begin{document}
+\maketitle
+\begin{abstract}
+Disagreement among vision--language models can indicate when a system should seek evidence from specialized visual tools. DART recruits tools from agent disagreement, scores agent--tool agreement, and uses debate to improve visual question answering \citep{sivakumaran-etal-2026-dart}. We set out to reproduce DART and test whether restricting the number of tool calls preserves performance. Because our available environment was a Google Colab Tesla T4, we could not execute the published multi-model DART pipeline. Instead, we implemented and measured a smaller, explicitly DART-inspired pilot using one Qwen2.5-VL-3B model with three prompt variants, OCR, YOLO object detection, and image-color statistics. On 20 fixed A-OKVQA validation questions, the audited mean VQA-style score was 53.33\% with all proposed tools, versus 48.33\% with no tools, top-1, top-2, or one random tool. Only one question improved; a paired bootstrap interval for the 5.0-percentage-point difference included zero. We document an answer-parsing error discovered during evaluation, the resulting audit, and the substantial limitations preventing a claim of successful DART reproduction. Our main contribution is a reproducible small-scale analysis of tool-budget behavior under constrained hardware, rather than a replication of the published benchmark gains.
+\end{abstract}
+
+\section{Introduction}
+A visual question may appear straightforward until several vision--language models (VLMs) offer different, confident interpretations of the same image. A model may recognize an object correctly but miss text nearby; another may read the text but misidentify which object it describes. Simply asking the models to debate does not always supply the missing visual evidence. If each participant relies on the same imperfect perception, the discussion may repeat the disagreement rather than resolve it.
+
+DART, short for \emph{Disagreement among Agents for Recruitment of Tools}, addresses this limitation \citep{sivakumaran-etal-2026-dart}. Instead of invoking a fixed set of specialists for every question, its recruitment agent examines where multiple VLMs disagree and selects visual tools aimed at those disputes. The possible specialists include optical character recognition (OCR), object detection, grounding, spatial reasoning, and other visual analyses. Tool outputs then inform the agents' next discussion and a final aggregator. The paper argues that external evidence can improve both perception and the quality of multi-agent discussion.
+
+The question motivating our project is whether every recruited specialist is necessary. Using more tools can supply complementary observations, but it also adds inference work and the possibility of irrelevant or misleading evidence. A budget of one or two tools could make the system cheaper if it retained most of the full method's score. We therefore proposed four conditions: all proposed tools (Full), the two highest-ranked (Top-2), the highest-ranked one (Top-1), and a randomly chosen proposed tool (Random-1). A no-tool control tests whether any tools are worthwhile on the same questions. Our original proposal also targeted a reproduction of DART's benchmark comparisons and its agreement-score ablation.
+
+Our final implementation departs from that plan in an important way. We had access to a Google Colab T4 GPU, but not the multiple 7--8B VLMs and complete expert infrastructure used by the paper. Rather than report planned experiments as completed, we ran a small DART-inspired pilot, preserved its outputs, and audited the scoring. This report separates \emph{published DART results}, \emph{our measured pilot}, and \emph{experiments not completed}. Such distinctions are essential because the two systems cannot support the same claims.
+
+\paragraph{Research questions.} We examine three modest questions that the collected data can actually address: (1) how frequently do our differently prompted agents recruit tools, (2) how do tool budgets affect mean VQA-style score and call count on the fixed sample, and (3) what can individual examples reveal about the reliability of the evidence and answer-selection process? We do not claim to test general DART performance or the effectiveness of the authors' full agreement-scoring mechanism.
+
+\section{Background and Reproduction Target}
+\subsection{The published DART method}
+DART begins with several independently generated image-question answers and explanations. A recruitment model identifies conflicting observations and chooses specialists that might resolve them. Its expert-tool outputs are compared with each agent's answer by an agreement scorer, whose scores provide an additional signal of which observations are trustworthy. The agents discuss with access to the evidence and scores; an aggregator ultimately chooses the answer \citep{sivakumaran-etal-2026-dart}. The authors evaluate the method on A-OKVQA, MMMU, NaturalBench, and M3D-VQA, using both generalist and specialized visual models.
+
+This is different from ordinary multi-agent debate, which can encourage revision without adding a new source of image evidence. It is also different from a top-down tool planner that selects tools from the user question without observing the specific disagreement. DART's claim concerns the \emph{interaction} of heterogeneous visual agents, targeted tools, and a second reasoning stage.
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Benchmark & Debate + judge & DART & Gain \\
+\midrule
+A-OKVQA & 65.5\% & 68.9\% & +3.4 pp \\
+MMMU & 63.1\% & 65.5\% & +2.4 pp \\
+\bottomrule
+\end{tabular}
+\caption{\textbf{Published}, full-benchmark results from Table 1 of \citet{sivakumaran-etal-2026-dart}. These are not our measurements.}
+\label{tab:original}
+\end{table}
+
+Table~\ref{tab:original} records the two comparisons in the submitted proposal. The paper additionally reports a drop from 68.9\% to 67.8\% on A-OKVQA when tool-based agreement scores are removed but expert observations remain available. That ablation isolates the utility of the scoring signal beyond the presence of visual evidence. Our reduced implementation did \emph{not} run this ablation, so the published value must not be treated as a project result.
+
+\subsection{Planned versus executed scope}
+The submitted plan called for 250 A-OKVQA validation questions and 150 MMMU validation questions, with Qwen2.5-VL-7B, MiniCPM-o 2.6-8B, and Ovis2-8B as distinct answering agents. We intended to follow the authors' code and prompt structure, include debate and tool-scoring baselines, and report paired intervals. The final run instead completed 20 deterministic A-OKVQA validation questions, one 3B model used three times with distinct prompts, and a simplified recruiter, tool suite, and judge. No MMMU trial, original three-model debate, or expert-agreement-score experiment was completed. The original DART repository was consulted as background but was \emph{not} invoked by our Colab notebook.
+
+This is a material departure, not a minor change of batch size. Accordingly, the rest of the report uses the label \emph{DART-inspired Colab pilot}. We give the authors' results for context and discuss our experiment independently.
+
+\section{Experimental Setup}
+\subsection{Dataset and fixed sample}
+We used the A-OKVQA validation split provided in the public \texttt{HuggingFaceM4/A-OKVQA} dataset \citep{schwenk2022aokvqa}. The downloaded split contains 1,145 image-question examples. The notebook fixed a seed of 2026, sorted example indices by a SHA-256 hash of the seed and question ID, and selected the first 20 records. The selected IDs were saved in a manifest so the sample can be revisited, rather than silently resampled after observing the outcomes.
+
+The benchmark asks image-grounded questions that can require external commonsense knowledge. Each item has a question, image, and a list of ten human direct-answer annotations. We used those annotations only for scoring, never in the agents' prompts or the recruiter. The small sample is an engineering pilot rather than a representative full-benchmark estimate. It was deliberately kept small to fit available Colab runtime and to permit detailed inspection of output failures.
+
+\subsection{Language model and three agent prompts}
+The available accelerator was a Tesla T4 with approximately 14.6 GiB of usable CUDA memory. The notebook loaded \texttt{Qwen/Qwen2.5-VL-3B-Instruct} in float16 with the Hugging Face Transformers library and used greedy generation (\texttt{do\_sample=False}). Three initial candidate responses were elicited from the \emph{same model checkpoint}: one prompt focused on visible objects and actions; one on image details, signs, and attributes; and one on context and commonsense reasoning. The prompts requested a concise answer and reason, although the generated format was not always consistent.
+
+These are three prompt variants, not independent models. Differences between them therefore reflect instruction sensitivity and other differences in prompt content, not the diverse learned perceptual strengths of DART's published VLM ensemble. The initial outputs were cached once per question and reused by all tool-budget configurations. We did not fine-tune the model or use a paid inference API \citep{bai2025qwen25vl}.
+
+\subsection{Tool recruitment and specialists}
+A simple recruiter compared normalized answer strings. If all three strings were identical, it proposed no tool. Otherwise, the same Qwen model received the question and the three original responses and was instructed to list useful specialists in descending relevance order. Its choices were limited to \textsc{OCR}, \textsc{Object Detection}, and \textsc{Color Summary}. The text output was parsed as a ranked list with duplicate names removed. This is narrower than the expert inventory and disagreement-resolution prompt used in the original DART implementation.
+
+OCR used \texttt{pytesseract} and Tesseract 5.3.4. Object detection used the \texttt{yolo11n.pt} checkpoint through Ultralytics, with inference on CPU and an object confidence threshold of 0.25. The color tool reported average RGB values over a resized image. These outputs were converted into short textual evidence. They are crude proxies for specialized visual grounding; in particular, a global color average may be uninformative for questions about one object. We logged the evidence itself and the elapsed execution time of each tool in the per-question JSON records.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=.98\textwidth]{figures/pilot_pipeline.pdf}
+\caption{\textbf{Executed pilot pipeline.} The three candidate answers originate from one Qwen checkpoint with different instructions. The recruiter returns an ordered list of up to three tools when strings differ; budgets determine which tools' outputs a final Qwen judge receives. The pilot omits the original DART multi-model discussion and tool-agreement scoring.}
+\label{fig:pipeline}
+\end{figure*}
+
+\subsection{Budgeted conditions and final judge}
+For each question, the recruiter produced a single ordered list of proposed tools. The same list was then reused across five experimental conditions (Table~\ref{tab:configs}). \emph{Full} made all proposed calls; \emph{Top-2} used up to the first two; \emph{Top-1} used the first; \emph{Random-1} selected one with a seeded random generator; and \emph{No Tools} used none. If the recruiter proposed nothing, all five conditions had the same empty evidence set. We executed each unique proposed tool once and cached its output, so repeated conditions did not execute the specialist again.
+
+\begin{table}[t]
+\centering
+\small
+\resizebox{\columnwidth}{!}{\begin{tabular}{@{}lll@{}}
+\toprule
+Condition & Rule & Purpose \\
+\midrule
+No Tools & None & Control \\
+Full & All proposed & Unrestricted budget \\
+Top-2 & First two, max. & Two-call cap \\
+Top-1 & First one, max. & Ranked one-call cap \\
+Random-1 & One seeded random & One-call control \\
+\bottomrule
+\end{tabular}}
+\caption{The five configurations implemented by the Colab pilot. All share the initial agent answers, a recruiter, and the same judge prompt.}
+\label{tab:configs}
+\end{table}
+
+The final Qwen call saw the original image, the initial agent responses, and whichever expert outputs the condition permitted. It then generated one final answer. There was no intermediate round in which all agents revised their responses, and no language-model scoring of each agent's agreement with each expert. We therefore cannot attribute effects to DART's original discussion or confidence components. For cache efficiency, conditions using the same evidence list reused the same final-judge call.
+
+\subsection{Evaluation and output audit}
+The notebook initially computed a simplified VQA-style score. Let $a$ be the parsed prediction and $g_1,\ldots,g_{10}$ be the ten annotated answers. With lowercase, punctuation, and article normalization, we calculated
+\begin{equation}
+\widehat{s}(a)=\min\left(1,\frac{1}{3}\sum_{j=1}^{10}\mathbb{1}[N(a)=N(g_j)]\right).
+\label{eq:approx}
+\end{equation}
+This resembles the common answer-agreement scoring convention \citep{antol2015vqa} but does \emph{not} implement every official A-OKVQA normalization rule. We report the average of $\widehat{s}$ as an \emph{approximate VQA-style score}, not as exact benchmark accuracy or the fraction of questions answered correctly.
+
+A critical audit found that the initial parser sometimes treated a judge selection label such as ``Agent 1: Icing'' as an answer, or included an appended explanatory sentence after a correct short answer. We reprocessed the stored judge text without rerunning inference: one Full response ``eating; giraffes have long necks ...'' was reduced to ``eating''; another ``Agent 1: Icing'' was resolved to ``icing.'' These two changes increased Full's mean score from its original 45.00\% to the audited 53.33\%. The other conditions' scores did not change. Our analysis package preserves the original CSV, the two justified score corrections, and a reconstructed audited prediction table. The direct \texttt{audited\_summary.csv} supplied with this report matches the reconstructed means exactly.
+
+This audit is not cosmetic: it reverses the apparent comparison between Full and the other conditions. Parsing rules should ideally be fixed before collecting new data and applied uniformly to all predictions. Because our audit was performed after inspecting results, we treat the corrected findings as exploratory and include both versions transparently. We also preserve the original raw outputs inside the Colab run's per-question files when available.
+
+\subsection{Timing conventions}
+The notebook saved per-stage model and tool times. The original summary added initial model-generation time, recruiter time, selected tool time, and final-judge time. These values are \emph{diagnostic estimated sums}, not complete end-to-end latency measurements. Critically, they include recruiter time even in the No-Tools control, and CPU object detection was timed separately from GPU inference. We therefore avoid claiming reliable wall-clock or GPU-hour savings from the reported timings. The number of tool calls is the defensible primary cost proxy in this pilot.
+
+\section{Reproduced Results}
+\subsection{Reproduction status and published reference}
+A faithful reproduction would run the paper's answering models, relevant expert tools, disagreement-based recruitment, agreement scoring, discussion, and final aggregation on matched benchmarks. The existing experiment falls short on each of these features. Table~\ref{tab:original} supplies the paper's benchmark results, but none of its accuracy numbers were reproduced by our Colab run. In particular, the intended 150 MMMU validation questions and the agreement-score ablation were not executed, so we cannot report their replicated values.
+
+The closest measured comparison we have is between a no-tool judge and a tool-augmented judge on the fixed 20-question sample. This contrast probes whether adding external observations can affect a final answer under the same three prompt-variant candidates. It is informative about our simplified system, but it should not be conflated with DART versus multi-agent debate in the paper. The absolute values are also not comparable because the sample, model, prompts, scoring normalization, tools, and reasoning stages differ.
+
+\subsection{Measured control and selection outcomes}
+Table~\ref{tab:measured} gives the audited outcomes. Seven of the 20 questions (35\%) produced different normalized agent answers and triggered tool recruitment; 13 did not. Consequently, the judge received no tool evidence in any condition for most questions. On the recruited set, Full used 20 total tool calls, Top-2 used 14, and both one-call configurations used seven. Across the entire sample, those totals equal 1.00, 0.70, and 0.35 tool calls per question, respectively.
+
+\begin{table}[t]
+\centering
+\small
+\resizebox{\columnwidth}{!}{\begin{tabular}{@{}lrrr@{}}
+\toprule
+Pilot condition & VQA-style score & Total calls & Mean calls \\
+\midrule
+No Tools & 48.33\% & 0 & 0.00 \\
+Full & \textbf{53.33\%} & 20 & 1.00 \\
+Top-2 & 48.33\% & 14 & 0.70 \\
+Top-1 & 48.33\% & 7 & 0.35 \\
+Random-1 & 48.33\% & 7 & 0.35 \\
+\bottomrule
+\end{tabular}}
+\caption{\textbf{Measured}, audited A-OKVQA pilot results on $n=20$ fixed questions. ``Score'' is the mean of the approximate annotation-agreement metric in Eq.~\ref{eq:approx}, \emph{not} official benchmark accuracy.}
+\label{tab:measured}
+\end{table}
+
+We find a 5.00-percentage-point mean difference between Full and No Tools on this sample. The budgeted alternatives have the same average score as No Tools, and their \emph{per-question scores are identical} for all 20 cases. Full differs from each of them on exactly one item. The limited conditions use fewer tool calls but do not independently demonstrate improved inference efficiency or the value of relevance ranking.
+
+\section{Extension Results}
+\subsection{Accuracy--tool-call trade-off}
+Figure~\ref{fig:tradeoff} displays the empirical score against mean specialist calls. Top-1 and Random-1 overlap exactly in this plot, as both averaged 0.35 calls and 48.33\%. Top-2 raised the call count to 0.70 without changing the score. Full averaged one call per question and reached 53.33\%; all of its relative gain comes from one item. Thus, the plotted difference is real within the evaluated records but too sparse to support a general ranking of the methods.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/score_vs_calls.pdf}
+\caption{Audited mean VQA-style score versus average expert-tool calls on the same 20 sampled questions. Top-1 and Random-1 occupy the same coordinates. Values are not full DART benchmark accuracies.}
+\label{fig:tradeoff}
+\end{figure}
+
+A tool-budget comparison should distinguish what a system \emph{can} call from what it \emph{actually} calls. Because 13 questions triggered no tools, even Full averaged just one call per question. Conditional on the seven recruited items, Full averaged $20/7\approx2.86$ calls, Top-2 exactly 2, and Top-1 and Random-1 exactly 1. Relative to Full, the Top-2 budget reduced the observed tool-call count by 30\%, and each single-tool condition reduced it by 65\%. These are call-count reductions, not validated speedups.
+
+\subsection{What changes on questions recruiting tools?}
+The overall results mix two distinct kinds of item. For 13 questions, the three normalized candidates agreed, the recruiter proposed no specialist, and the five conditions were the same by construction. Their mean score was 56.41\% in every condition. The other seven questions triggered a proposed tool list, giving the budgets an opportunity to diverge. On those seven items, Full averaged 47.62\% versus 33.33\% for No Tools, Top-1, Top-2, and Random-1. This difference is again attributable to the single pastries item; it is not a separate replicated result.
+
+\begin{table}[t]
+\centering\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Subset & $n$ & Full score & Other scores \\
+\midrule
+No tool recruited & 13 & 56.41\% & 56.41\% \\
+Tool recruited & 7 & 47.62\% & 33.33\% \\
+All questions & 20 & 53.33\% & 48.33\% \\
+\bottomrule
+\end{tabular}
+\caption{Audited subgroup scores. ``Other scores'' refers to all four non-Full configurations; they coincide question by question. Tool recruitment is determined by a string-comparison gate, not by a ground-truth need for evidence.}
+\label{tab:subsets}
+\end{table}
+
+This split exposes a measurement issue for tool-routing studies. A method may appear cheap simply because the gate rarely fires, rather than because its ranking selects fewer specialists within difficult cases. Conversely, reporting only the seven recruited items would condition on model disagreement and could exaggerate differences relative to an unbiased sample. We therefore show both the full-sample and recruited-only summaries, with the 20-question score treated as primary. A larger study should also log a human-coded disagreement type and whether the recruited tool was actually capable of answering the disputed visual detail.
+
+\subsection{Paired uncertainty and robustness}
+We compared Full against No Tools question by question using the audited scores. Full improved one question, worsened zero, and matched No Tools on 19. We resampled the 20 paired score differences 5,000 times, using seed 2026. The average difference was +5.0 percentage points, with an empirical percentile 95\% bootstrap interval of [0.0, 15.0] points. Because the interval includes zero, these results do not establish a reliable advantage of Full. The large mass at zero and the sample's small size make the interval particularly coarse.
+
+There was no measured advantage of ranked Top-1 over Random-1: their per-question scores were identical. That does not show the ranking is useless in general. Seven recruited items and a maximum of three available tools provide little opportunity to separate the policies, and the recruiter often chose tools with unclear relevance to the visual question. The appropriate conclusion is that \emph{this sample did not detect a ranking effect}.
+
+\subsection{Case study: pastries covered with icing}
+The only item whose audited score improved under Full asked: ``What have the pastries on the table been covered with?'' The reference annotations included \emph{frosting} and \emph{icing}. Of the three initial Qwen prompt variants, one answered ``Icing,'' while two answered that the pastries were covered with cream. The No-Tools final judge selected Agent~2, whose answer did not receive annotation credit. The Full judge returned ``Agent 1: Icing,'' which was resolved to the valid short answer \emph{icing} during auditing.
+
+We examined the expert outputs for this question. The OCR tool detected no text, the object detector returned no object above its threshold, and the color tool supplied only a mean RGB value. None of these outputs directly identified frosting or icing. Therefore the recorded improvement is a change in final candidate selection, \emph{not evidence that a specialized tool identified the correct property}. The result could reflect prompt sensitivity, extra contextual text, or the judge's response to the presence of tool evidence. The mechanism cannot be identified from this example alone.
+
+\subsection{Case study: the giraffe's neck}
+Another item asked what a nearby animal's neck was useful for. The no-tool and capped configurations returned \emph{eating}; Full returned ``eating; giraffes have long necks to reach leaves high up in trees.'' The initial evaluator scored the longer Full answer zero even though its first phrase matched the short reference. Removing the explanatory clause restored the same score as the other configurations, 0.667. The tool outputs included detected giraffes and zebras, but the apparent performance loss was an \emph{output-format error}, not an established reasoning failure. This case is why we retained the original and corrected evaluation files.
+
+\subsection{What the pilot cannot tell us}
+The pilot does not isolate DART's claimed agreement-scoring gains, because the implementation has no tool-agreement scorer. It cannot evaluate the benefit of heterogeneous VLMs or multiple rounds of debate, because all initial candidates came from one model and there was no actual debate round. The ranking of tools was produced using a text-only prompt over agent responses, not a fully vision-conditioned expert recruitment procedure. The sparse data also prevent credible subgroup claims about OCR-dependent, spatial, or knowledge-heavy questions.
+
+Moreover, the source model's predictions and final judge were generated with greedy decoding and may be quite sensitive to the exact prompt. An LLM choosing between already present candidate answers can produce a correct decision without any genuinely informative tool output. These limitations make this study an investigation of \emph{tool-budget policies inside one simplified decision pipeline}, not a measurement of the paper's complete mechanism.
+
+\section{Discussion}
+Our central observation is a tension between cost and evidence. On one hand, limiting specialist calls from 20 to seven did not change any of the 20 per-question scores relative to the no-tool control, suggesting substantial redundant work in this particular pipeline. On the other hand, Full selected the correct candidate on one question that all capped policies missed. With only one decisive item, both narratives must remain tentative: the observed improvement has uncertainty reaching zero, and the tool output for the improved question was not itself diagnostic of the correct answer.
+
+The scoring audit is at least as important as the numerical comparison. Short-answer evaluation is particularly vulnerable to extra explanations and agent-reference labels. The original table suggested that Full was worse (45.00\% versus 48.33\%), whereas the audited table suggests the opposite (53.33\% versus 48.33\%). Neither is meaningful without understanding the parser. Our corrected analysis applies explicit, recorded transformations to two saved answers and does not invent new model outputs. For future trials, the judge should emit a constrained structured response---for example, a validated agent index or JSON object---and the evaluation should use the official benchmark normalizer. Those changes should be fixed \emph{before} a new experimental run.
+
+Several design improvements would be needed to move toward the intended reproduction. We would replace prompt variants with the three original answering models, run the original recruiter and expert tools, compare tool agreement explicitly, and include the debate-with-judge baseline and the agreed A-OKVQA and MMMU samples. We would also validate empty-tool handling, cache all raw intermediate stages, report failures within the denominator, and distinguish wall-clock latency, GPU time, and call counts. These are recommendations for a future experiment, not steps completed in the present work.
+
+\subsection{Threats to interpretation}
+There are several reasons not to read this pilot as a general claim about multimodal tool use. First, the same checkpoint generated all initial candidates, proposed the tools, and judged the answer. The stages are separated by prompts but not by model family, so they may share perceptual errors and language preferences. Second, the recruiter uses equality of normalized answer strings to decide whether to act. Two semantically equivalent responses can therefore trigger tools, and two identically worded responses can be jointly wrong without triggering anything. The gate's 35\% activation rate measures this particular heuristic, not the true frequency of visual uncertainty in A-OKVQA.
+
+Third, the three available specialists are not matched to all question types. A detector trained on common object categories may miss pastries or detailed properties of a scene; OCR is useful primarily when readable text is present; and a mean color statistic discards object boundaries. These choices likely limit any benefit the recruiter could achieve, independent of whether its list is correctly ranked. Fourth, a final judge is itself a reasoning model, not a deterministic vote. Even when expert tools provide no useful information, a different prompt context may cause it to choose a different initial candidate. The pastries example illustrates precisely this ambiguity.
+
+Finally, 20 observations cannot support fine-grained claims about classes of images, model calibration, or tool relevance. The uncertainty interval is dominated by a single item; there are no repeated stochastic runs; and we did not hold multiple random seeds or model checkpoints. Our primary use of the pilot is methodological: to demonstrate a saved and auditable experimental workflow, reveal evaluation failure modes, and measure the narrow behavior of the implementation that was actually executed.
+
+\section{Resources}
+The executed experiments ran in Google Colab on one NVIDIA Tesla T4 GPU with approximately 14.6 GiB of CUDA-visible memory. The notebook used Python 3, Qwen2.5-VL-3B-Instruct in float16, Transformers 4.57.6, Datasets 4.8.5, Ultralytics 8.4.227, and Tesseract 5.3.4. YOLO detection ran on CPU; model inference ran on the T4. No model training, fine-tuning, or paid LLM API was used. The initially proposed A100 and 60--100 GPU-hour allocation were \emph{planning assumptions}, not hardware resources actually used. We did not independently measure total GPU-hours for this submission.
+
+\section{Code}
+All experiment code, cached outputs, and analysis scripts are in our group repository: \url{\repourl}. Its README gives step-by-step instructions. The Colab notebook \texttt{DART\_Colab\_48h\_Pilot.ipynb} downloads the public A-OKVQA validation set, selects the seeded 20-question subset, loads Qwen2.5-VL-3B, recruits the OCR/YOLO/color tools, and writes per-question JSON records and summary CSVs. The script \texttt{analyze\_pilot.py} runs without a GPU: it checks all 100 question--condition rows, applies the two recorded parsing corrections, verifies agreement with the audited summary, computes the paired bootstrap, and regenerates Figure~\ref{fig:tradeoff}.
+
+\paragraph{Relationship to the authors' code.} Our notebook is an independent, simplified implementation and does \emph{not} execute the authors' repository \citep{sivakumaran-etal-2026-dart}\footnote{\url{https://github.com/nsivaku/dart}, inspected at commit \texttt{61e8e84}.}. We inspected it to determine whether it could be run within our resources. Its default configuration assigns the three answering agents (Ovis2-8B, MiniCPM-o 2.6, Qwen2.5-VL-7B) and the Qwen planning model to four separate GPU devices, and it additionally depends on FlashAttention, a CUDA build of \texttt{llama-cpp-python}, and external expert models. Four such devices were not available on a single 14.6\,GiB T4. We therefore disclose this as the main limitation of our reproduction.
+
+\section{Conclusion}
+We completed a 20-question, Colab-constrained pilot motivated by DART's disagreement-guided use of visual tools. After auditing two output-format failures, Full tool use obtained a 53.33\% mean approximate VQA-style score, versus 48.33\% for each capped policy and the no-tool control. The difference was confined to one question and did not yield a conclusive paired interval. Reducing the number of tools saved calls, but no ranking advantage was detected. The study illustrates the importance of evaluating tool-augmented systems with fixed inputs, auditable outputs, and explicit hardware limitations. It does not reproduce the original DART benchmark, model diversity, or agreement-scoring results, and its conclusions should be limited to this small pilot.
+
+\bibliography{references}
+\appendix
+\section{Audit Provenance}
+The initial export \texttt{all\_predictions.csv} contains 100 rows for 20 question IDs and five conditions, including the pre-audit \texttt{accuracy\_score}. The supplied \texttt{audited\_summary.csv} contains the revised aggregates. The submitted notebook's executed audit cell identifies two Full-only changes: the giraffe item from 0 to $2/3$, and the pastries item from 0 to 1. The supplementary \texttt{audit\_corrections.json} records the exact question IDs, old scores, new scores, and raw strings; \texttt{analyze\_pilot.py} applies these adjustments and verifies that all five aggregate scores and mean tool counts match the uploaded summary. The resulting \texttt{audited\_predictions.csv} (reconstructed) is a reconstruction, \emph{not} the original Colab-exported \texttt{audited\_predictions.csv}.
+
+\section{Reproduction Checklist}
+A clean rerun requires Google Colab, a GPU selected as the runtime accelerator, access to the public Hugging Face dataset and Qwen checkpoint, and permission to mount Google Drive for output caching. The notebook should be executed sequentially through data selection, model loading, tool registration, and question processing. Because the audit was added after the initial results, the evaluation cell should be run after question processing to regenerate corrected scores. The repository README documents which outputs can be regenerated locally without GPU inference and which require a new Colab run.
+\end{document}

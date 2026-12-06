@@ -1,0 +1,4 @@
+[
+  {"qid":"bsEAp6tE9zHfcQ2ZASJYbZ","condition":"full","original_score":0.0,"audited_score":0.6666666666666666,"corrected_answer":"eating","raw_final":"eating; giraffes have long necks to reach leaves high up in trees","note":"Removed appended explanatory clause; verified from executed notebook audit cell"},
+  {"qid":"hUiYQuwqYiQH2xibX65Wss","condition":"full","original_score":0.0,"audited_score":1.0,"corrected_answer":"icing","raw_final":"Agent 1: Icing.","note":"Resolved judge's agent-labeled response to icing; verified from executed notebook audit cell"}
+]

@@ -1,0 +1,16 @@
+{
+  "n_questions": 20,
+  "n_with_any_tools": 7,
+  "n_without_tools": 13,
+  "full_vs_no_tools": {
+    "improved": 1,
+    "worsened": 0,
+    "unchanged": 19,
+    "mean_difference_pp": 5.0,
+    "bootstrap_95_ci_pp": [
+      0.0,
+      15.0
+    ]
+  },
+  "note": "Average VQA-style score, not binary accuracy; estimator includes recruiter work for no_tools; no original DART run."
+}
